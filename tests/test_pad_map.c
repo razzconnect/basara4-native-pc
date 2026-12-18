@@ -122,14 +122,13 @@ int main(void) {
     assert(sparta.buttons==BTN_L3);
 
     /* The pause key tells the window once per press; L1 + touchpad right (photo mode) does not. */
-    PadData menu={0};
-    menu.buttons=CLICK_RIGHT; note_pause_key(&menu); note_pause_key(&menu);
+    note_pause_key(CLICK_RIGHT); note_pause_key(CLICK_RIGHT);
     assert(pause_keys==1);
-    menu.buttons=0; note_pause_key(&menu);
-    menu.buttons=CLICK_RIGHT|BTN_L1; note_pause_key(&menu);
+    note_pause_key(0);
+    note_pause_key(CLICK_RIGHT|BTN_L1);
     assert(pause_keys==1);
-    menu.buttons=0; note_pause_key(&menu);
-    menu.buttons=CLICK_RIGHT; note_pause_key(&menu);
+    note_pause_key(0);
+    note_pause_key(CLICK_RIGHT);
     assert(pause_keys==2);
 
     /* Mouse look (f03de36, native PC mouse look in place of L2 aim): any mouse movement pushes the
