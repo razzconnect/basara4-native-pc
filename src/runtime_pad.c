@@ -522,7 +522,8 @@ static void sample_gamepad(PadData *d, SDL_Gamepad *g) {
     }
 }
 
-static void sample_host(PadData *d) {
+static uint32_t sample_host(PadData *d) {
+    uint32_t kbm_buttons=0;
     memset(d,0,sizeof(*d));
     d->left_x=d->left_y=d->right_x=d->right_y=128;
     d->orientation[3]=1.0f;
@@ -530,7 +531,7 @@ static void sample_host(PadData *d) {
     d->timestamp=now_us();
     SDL_Gamepad *g=current_gamepad();
     watch_wheel();
-    if (spartanportgpu_overlay_captures_input()) { drop_wheel(); return; } /* settings menu open: neutral input */
+    if (spartanportgpu_overlay_captures_input()) { drop_wheel(); return 0; } /* settings menu open: neutral input */
     const bool *k=SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
     load_button_maps();
     /* Input routing mode:
@@ -548,11 +549,12 @@ static void sample_host(PadData *d) {
     }
     /* The keyboard works with or without a gamepad: its buttons add to the pad's, and a stick
      * follows the keys only while one of them is held. */
-    if (!k) return;
+    if (!k) return 0;
     const SDL_MouseButtonFlags mouse=SDL_GetMouseState(NULL,NULL);
     const bool wheel[2]={wheel_held(0,d->timestamp),wheel_held(1,d->timestamp)};
     for (size_t i=0;i<key_map.count;++i)
-        if (source_down(key_map.entries[i].source,k,mouse,wheel)) d->buttons|=key_map.entries[i].ps;
+        if (source_down(key_map.entries[i].source,k,mouse,wheel)) kbm_buttons|=key_map.entries[i].ps;
+    d->buttons|=kbm_buttons;
     if (d->buttons & BTN_L2) d->l2=255;
     if (d->buttons & BTN_R2) d->r2=255;
     if (!qte_play(k,d->timestamp)) {
@@ -561,6 +563,7 @@ static void sample_host(PadData *d) {
     }
     key_axis(&d->right_x,k[SDL_SCANCODE_LEFT],k[SDL_SCANCODE_RIGHT]);
     key_axis(&d->right_y,k[SDL_SCANCODE_UP],k[SDL_SCANCODE_DOWN]);
+    return kbm_buttons;
 }
 
 /* SPARTAN_PAD_FILE=<file>: scripted input for automated runs. The file holds whitespace-separated
@@ -725,11 +728,12 @@ static void apply_mouse_aim(PadData *d) {
     }
 }
 
-/* The pause key (touchpad right without L1, which is photo mode) lets go of the window's mouse
- * lock while the game's pause menu is up, and takes it back (gpu/shim/window.cpp). */
-static void note_pause_key(const PadData *d) {
+/* The pause key (keyboard/mouse touchpad right without L1, which is photo mode) lets go of the
+ * window's mouse lock while the game's pause menu is up, and takes it back (gpu/shim/window.cpp).
+ * Only keyboard/mouse input toggles mouse pause so gamepad Select/Back never reveals the cursor. */
+static void note_pause_key(uint32_t kbm_buttons) {
     static bool held;
-    const bool pause=(d->buttons & CLICK_RIGHT) && !(d->buttons & BTN_L1);
+    const bool pause=(kbm_buttons & CLICK_RIGHT) && !(kbm_buttons & BTN_L1);
     if (pause && !held) spartanportgpu_mouse_pause_key();
     held=pause;
 }
@@ -784,7 +788,7 @@ static void engine_fps_combo(PadData *d) {
  * name) stay hidden until released: the game would take them as a new press. */
 static int hold_after_capture;
 static void sample(PadData *d) {
-    sample_host(d);
+    const uint32_t kbm_buttons=sample_host(d);
     if (spartanportgpu_overlay_captures_input()) { hold_after_capture=1; click[0].side=-1; reset_dodge(); return; }
     record_sample(d); /* the click sources as they are: a replay plays them again */
     read_inject();
@@ -797,7 +801,7 @@ static void sample(PadData *d) {
     apply_combos(d);
     apply_dodge(d);
     apply_mouse_aim(d);
-    note_pause_key(d);
+    note_pause_key(kbm_buttons);
     engine_fps_combo(d);
     play_click(d,0);
     if (hold_after_capture) {
