@@ -112,6 +112,7 @@ CFG::CFG(Common::ObjectPool<Block>& block_pool_, std::span<const GcnInst> inst_l
     LinkBlocks();
     SplitDivergenceScopes();
     RemoveUnreachableBlocks();
+    ConvertWqmBranches();
 }
 
 void CFG::EmitLabels() {
@@ -176,6 +177,7 @@ void CFG::SplitDivergenceScopes() {
         // (typical case when S_AND_SAVEEXEC_B64 is right before a branch)
         // or by a move instruction to EXEC that restores the backup.
         return (inst.opcode == Opcode::S_MOV_B64 && inst.dst[0].field == OperandField::ExecLo) ||
+               (inst.opcode == Opcode::S_WQM_B64 && inst.dst[0].field == OperandField::ExecLo) ||
                // Sometimes compiler might insert instructions between the SAVEEXEC and the branch.
                // Those instructions need to be wrapped in the condition as well so allow branch
                // as end scope instruction.
@@ -377,6 +379,58 @@ void CFG::RemoveUnreachableBlocks() {
             it = blocks.erase(it);
         } else {
             it++;
+        }
+    }
+}
+
+void CFG::ConvertWqmBranches() {
+    // Preserve Whole Quad Mode across conditional branches that enter an `s_wqm_b64 exec, ...`
+    // block (such as alpha-tested shadow casters that compute slope bias with ds_swizzle_b32).
+    // Without quad-wide branch evaluation, helper lanes in partially transparent 2x2 quads skip
+    // the WQM block and return invalid/zero depth to OpGroupNonUniformQuadBroadcast.
+    const auto block_enters_wqm = [this](const Block* target) {
+        const Block* cur = target;
+        for (int hops = 0; cur && hops < 4; ++hops) {
+            bool scalar_only = true;
+            for (size_t idx = cur->begin_index; idx <= cur->end_index; ++idx) {
+                const auto& inst = inst_list[idx];
+                if (inst.opcode == Opcode::S_WQM_B64 &&
+                    inst.dst[0].field == OperandField::ExecLo) {
+                    return true;
+                }
+                if (inst.IsTerminateInstruction()) {
+                    break;
+                }
+                const bool overwrites_exec =
+                    inst.opcode == Opcode::S_AND_SAVEEXEC_B64 ||
+                    inst.opcode == Opcode::S_ORN2_SAVEEXEC_B64 ||
+                    (inst.dst_count > 0 && inst.dst[0].field == OperandField::ExecLo);
+                if (!IgnoresExecMask(inst) || overwrites_exec) {
+                    scalar_only = false;
+                    break;
+                }
+            }
+            if (!scalar_only || cur->cond != IR::Condition::True || !cur->branch_true ||
+                cur->branch_true == cur) {
+                break;
+            }
+            cur = cur->branch_true;
+        }
+        return false;
+    };
+
+    for (Block& block : blocks) {
+        if (block.end_class != EndClass::Branch) {
+            continue;
+        }
+        if (block.cond == IR::Condition::Execz && block_enters_wqm(block.branch_false)) {
+            block.cond = IR::Condition::WqmExecz;
+        } else if (block.cond == IR::Condition::Execnz && block_enters_wqm(block.branch_true)) {
+            block.cond = IR::Condition::WqmExecnz;
+        } else if (block.cond == IR::Condition::Scc0 && block_enters_wqm(block.branch_false)) {
+            block.cond = IR::Condition::WqmScc0;
+        } else if (block.cond == IR::Condition::Scc1 && block_enters_wqm(block.branch_true)) {
+            block.cond = IR::Condition::WqmScc1;
         }
     }
 }

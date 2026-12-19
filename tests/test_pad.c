@@ -14,7 +14,8 @@ int spartanportgpu_vibration_percent(void) { return vibration_percent; }
 static int engine_fps_cycles;
 void spartanportgpu_engine_fps_cycle(void) { ++engine_fps_cycles; }
 int spartanportgpu_mouse_prompt_distance(void) { return 48; }
-void spartanportgpu_mouse_pause_key(void) {}
+static int mouse_pause_toggles;
+void spartanportgpu_mouse_pause_key(void) { ++mouse_pause_toggles; }
 int spartanportgpu_mouse_aim_style(void) { return 0; }
 int spartanportgpu_mouse_aim_sensitivity(void) { return 100; }
 
@@ -217,14 +218,16 @@ int main(void) {
     usleep(220000);
     data=read_pad();
     assert(data.buttons==0 && data.touch_count==0);
-    /* Back (Share, View) is the right click: the pause menu. With L1 it is the left click. */
+    /* Back (Share, View) is the right click: the pause menu. With L1 it is the left click.
+     * Gamepad Back must NOT toggle the KBM mouse-lock pause (which reveals the system cursor). */
+    mouse_pause_toggles=0;
     assert(SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_BACK,true));
     pump();
     data=read_pad();
-    assert(!(data.buttons & BTN_TOUCHPAD) && touch_at(&data,1440));
+    assert(!(data.buttons & BTN_TOUCHPAD) && touch_at(&data,1440) && mouse_pause_toggles==0);
     usleep(60000);
     data=read_pad();
-    assert((data.buttons & BTN_TOUCHPAD) && touch_at(&data,1440));
+    assert((data.buttons & BTN_TOUCHPAD) && touch_at(&data,1440) && mouse_pause_toggles==0);
     assert(SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_BACK,false));
     pump();
     data=read_pad();

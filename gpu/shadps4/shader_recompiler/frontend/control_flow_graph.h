@@ -74,6 +74,7 @@ private:
     void LinkBlocks();
     void SplitDivergenceScopes();
     void RemoveUnreachableBlocks();
+    void ConvertWqmBranches();
 
     void AddLabel(Label address) {
         const auto it = std::ranges::find(labels, address);

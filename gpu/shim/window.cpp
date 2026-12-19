@@ -17,6 +17,10 @@ namespace Frontend {
 static std::atomic<bool> mouse_paused{false};
 
 void ToggleMousePause() {
+    if (!SpartanSettings::Get().mouse_lock.load(std::memory_order_relaxed)) {
+        mouse_paused.store(false, std::memory_order_relaxed);
+        return;
+    }
     mouse_paused.store(!mouse_paused.load(std::memory_order_relaxed), std::memory_order_relaxed);
 }
 
@@ -266,6 +270,9 @@ bool WindowSDL::PollEvents() {
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             mouse_paused = false; // a click in the window takes the mouse back
             break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            mouse_paused = false; // gamepad input keeps the system cursor hidden
+            break;
         default:
             break;
         }
@@ -287,8 +294,12 @@ bool WindowSDL::PollEvents() {
     // so a click cannot land on another monitor); the menu, the save list, a text dialog,
     // another window or the game's pause menu (the pause key) get it back. Taken back, it starts
     // at the window's centre; let go by the pause key, the system cursor shows.
-    const bool paused = mouse_paused.load(std::memory_order_relaxed);
-    const bool lock = SpartanSettings::Get().mouse_lock.load(std::memory_order_relaxed) && !text_active && !paused &&
+    const bool mouse_lock_enabled = SpartanSettings::Get().mouse_lock.load(std::memory_order_relaxed);
+    if (!mouse_lock_enabled) {
+        mouse_paused.store(false, std::memory_order_relaxed);
+    }
+    const bool paused = mouse_lock_enabled && mouse_paused.load(std::memory_order_relaxed);
+    const bool lock = mouse_lock_enabled && !text_active && !paused &&
                       !SpartanOverlay::CapturesInput() && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS);
     if (lock != mouse_locked) {
         if (lock) SDL_WarpMouseInWindow(window, width / 2.0f, height / 2.0f);

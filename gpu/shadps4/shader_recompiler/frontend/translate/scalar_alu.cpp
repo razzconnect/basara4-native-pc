@@ -101,7 +101,7 @@ void Translator::EmitScalarAlu(const GcnInst& inst) {
         case Opcode::S_NOT_B64:
             return S_NOT_B64(inst);
         case Opcode::S_WQM_B64:
-            break;
+            return S_WQM_B64(inst);
         case Opcode::S_BREV_B32:
             return S_BREV_B32(inst);
         case Opcode::S_BCNT1_I32_B32:
@@ -536,6 +536,28 @@ void Translator::S_NOT_B64(const GcnInst& inst) {
     const IR::U64 src0{GetSrc64(inst.src[0])};
     const IR::U64 result = ir.BitwiseNot(src0);
     ir.SetScc(ir.InverseBallot(result));
+    SetDst64(inst.dst[0], result);
+}
+
+void Translator::S_WQM_B64(const GcnInst& inst) {
+    const IR::U64 src{GetSrc64(inst.src[0])};
+    if (info.hw_stage != HwStage::Fragment) {
+        ir.SetScc(ir.InverseBallot(src));
+        SetDst64(inst.dst[0], src);
+        return;
+    }
+    // Whole Quad Mode: activate all four lanes of any 2x2 pixel quad that has at least one active
+    // lane in `src`, so subsequent quad swizzles/derivatives (e.g. ds_swizzle_b32 on gl_FragCoord.z
+    // for alpha-tested shadow casters) see valid values from helper lanes.
+    const IR::U32 lane{ir.Select(ir.InverseBallot(src), ir.Imm32(1U), ir.Imm32(0U))};
+    const IR::U32 q0{ir.QuadBroadcast(lane, ir.Imm32(0U))};
+    const IR::U32 q1{ir.QuadBroadcast(lane, ir.Imm32(1U))};
+    const IR::U32 q2{ir.QuadBroadcast(lane, ir.Imm32(2U))};
+    const IR::U32 q3{ir.QuadBroadcast(lane, ir.Imm32(3U))};
+    const IR::U1 wqm_bit{ir.INotEqual(
+        ir.BitwiseOr(IR::U32{ir.BitwiseOr(q0, q1)}, IR::U32{ir.BitwiseOr(q2, q3)}), ir.Imm32(0U))};
+    const IR::U64 result{ir.Ballot(wqm_bit)};
+    ir.SetScc(wqm_bit);
     SetDst64(inst.dst[0], result);
 }
 

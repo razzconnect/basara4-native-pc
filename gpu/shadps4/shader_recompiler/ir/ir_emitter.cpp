@@ -166,6 +166,14 @@ U1 IREmitter::GetGotoVariable(u32 id) {
 }
 
 U1 IREmitter::Condition(IR::Condition cond) {
+    const auto quad_any = [this](const U1& bit) {
+        const U32 lane{Select(bit, Imm32(1U), Imm32(0U))};
+        const U32 q0{QuadBroadcast(lane, Imm32(0U))};
+        const U32 q1{QuadBroadcast(lane, Imm32(1U))};
+        const U32 q2{QuadBroadcast(lane, Imm32(2U))};
+        const U32 q3{QuadBroadcast(lane, Imm32(3U))};
+        return INotEqual(BitwiseOr(U32{BitwiseOr(q0, q1)}, U32{BitwiseOr(q2, q3)}), Imm32(0U));
+    };
     switch (cond) {
     case IR::Condition::False:
         return Imm1(false);
@@ -183,6 +191,14 @@ U1 IREmitter::Condition(IR::Condition cond) {
         return LogicalNot(GetExec());
     case IR::Condition::Execnz:
         return GetExec();
+    case IR::Condition::WqmExecz:
+        return LogicalNot(quad_any(GetExec()));
+    case IR::Condition::WqmExecnz:
+        return quad_any(GetExec());
+    case IR::Condition::WqmScc0:
+        return LogicalNot(quad_any(GetScc()));
+    case IR::Condition::WqmScc1:
+        return quad_any(GetScc());
     default:
         UNREACHABLE_MSG("");
     }
