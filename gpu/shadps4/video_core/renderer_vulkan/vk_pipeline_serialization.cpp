@@ -34,7 +34,7 @@
 
 namespace Serialization {
 /* You should increment versions below once corresponding serialization scheme is changed. */
-static constexpr u32 ShaderBinaryVersion = 7u; // spartanport: interpolated integer fix (Pascal)
+static constexpr u32 ShaderBinaryVersion = 8u; // S_WQM_B64 & WQM branch preservation
 static constexpr u32 ShaderMetaVersion = 7u; // spartanport: ImageResource::needs_native
 static constexpr u32 PipelineKeyVersion = 5u; // spartanport: Info layout (ImageResource::needs_native)
 } // namespace Serialization
